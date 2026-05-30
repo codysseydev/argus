@@ -1,4 +1,4 @@
-# Argus (Queue Observability) — Phase 1 Design (Foundation)
+# Argus (Queue Observability): Phase 1 Design (Foundation)
 
 **Package:** `acme/argus`
 **PSR-4 root:** `Argus\` maps to `src/`
