@@ -13,6 +13,4 @@ namespace Argus\Contracts;
  *   public function history(string $jobUuid): iterable;
  *   public function search(object $filter): iterable;
  */
-interface TransitionQuery
-{
-}
+interface TransitionQuery {}

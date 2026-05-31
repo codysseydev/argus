@@ -1,6 +1,8 @@
 <?php
 
 declare(strict_types=1);
+use Argus\Ingestion\ShipTransitionsCommand;
+use Argus\Storage\Postgres\ManagePartitionsCommand;
 
 return [
     // Active storage backend. Swapping this resolves a different TransitionStore
@@ -50,8 +52,8 @@ return [
     // Job/command classes never captured (so the observer never observes itself).
     'capture' => [
         'except' => [
-            \Argus\Ingestion\ShipTransitionsCommand::class,
-            \Argus\Storage\Postgres\ManagePartitionsCommand::class,
+            ShipTransitionsCommand::class,
+            ManagePartitionsCommand::class,
         ],
     ],
 ];

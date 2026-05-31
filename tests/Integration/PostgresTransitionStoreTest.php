@@ -14,6 +14,9 @@ use PHPUnit\Framework\Attributes\Test;
 
 final class PostgresTransitionStoreTest extends IntegrationTestCase
 {
+    // The job_uuid column is a real Postgres uuid; use a valid UUID for fixtures.
+    private const JOB_UUID = '00000000-0000-4000-8000-000000000001';
+
     private function store(): PostgresTransitionStore
     {
         return new PostgresTransitionStore($this->db(), new PartitionManager($this->db()));
@@ -31,11 +34,11 @@ final class PostgresTransitionStoreTest extends IntegrationTestCase
         $corr = ['request_id' => 'r-1'];
 
         return [
-            new JobTransition('u-1', 0, TransitionType::QUEUED, 'App\\Jobs\\X', 'default', 'tenant-1', 0, $at, null, null, null, $corr),
-            new JobTransition('u-1', 11, TransitionType::PROCESSING, 'App\\Jobs\\X', 'default', 'tenant-1', 1, $at->addSeconds(1), null, null, null, []),
-            new JobTransition('u-1', 14, TransitionType::RELEASED, 'App\\Jobs\\X', 'default', 'tenant-1', 1, $at->addSeconds(2), 1000, 'fp-boom', 'boom', []),
-            new JobTransition('u-1', 21, TransitionType::PROCESSING, 'App\\Jobs\\X', 'default', 'tenant-1', 2, $at->addSeconds(3), null, null, null, []),
-            new JobTransition('u-1', 23, TransitionType::FAILED, 'App\\Jobs\\X', 'default', 'tenant-1', 2, $at->addSeconds(4), 1500, 'fp-boom', 'boom again', []),
+            new JobTransition(self::JOB_UUID, 0, TransitionType::QUEUED, 'App\\Jobs\\X', 'default', 'tenant-1', 0, $at, null, null, null, $corr),
+            new JobTransition(self::JOB_UUID, 11, TransitionType::PROCESSING, 'App\\Jobs\\X', 'default', 'tenant-1', 1, $at->addSeconds(1), null, null, null, []),
+            new JobTransition(self::JOB_UUID, 14, TransitionType::RELEASED, 'App\\Jobs\\X', 'default', 'tenant-1', 1, $at->addSeconds(2), 1000, 'fp-boom', 'boom', []),
+            new JobTransition(self::JOB_UUID, 21, TransitionType::PROCESSING, 'App\\Jobs\\X', 'default', 'tenant-1', 2, $at->addSeconds(3), null, null, null, []),
+            new JobTransition(self::JOB_UUID, 23, TransitionType::FAILED, 'App\\Jobs\\X', 'default', 'tenant-1', 2, $at->addSeconds(4), 1500, 'fp-boom', 'boom again', []),
         ];
     }
 
@@ -46,7 +49,7 @@ final class PostgresTransitionStoreTest extends IntegrationTestCase
 
         $this->assertSame(5, (int) $this->db()->table('job_transitions')->count());
 
-        $state = $this->db()->table('job_state')->where('job_uuid', 'u-1')->first();
+        $state = $this->db()->table('job_state')->where('job_uuid', self::JOB_UUID)->first();
         $this->assertNotNull($state);
         $this->assertSame('failed', $state->status);
         $this->assertSame(2, (int) $state->attempts);
@@ -55,7 +58,7 @@ final class PostgresTransitionStoreTest extends IntegrationTestCase
         $this->assertNotNull($state->finished_at);
 
         // correlation written once for the job
-        $this->assertSame(1, (int) $this->db()->table('job_correlation')->where('job_uuid', 'u-1')->count());
+        $this->assertSame(1, (int) $this->db()->table('job_correlation')->where('job_uuid', self::JOB_UUID)->count());
     }
 
     #[Test]
@@ -68,7 +71,7 @@ final class PostgresTransitionStoreTest extends IntegrationTestCase
         $this->assertSame(5, (int) $this->db()->table('job_transitions')->count());
         $this->assertSame(1, (int) $this->db()->table('job_state')->count());
 
-        $state = $this->db()->table('job_state')->where('job_uuid', 'u-1')->first();
+        $state = $this->db()->table('job_state')->where('job_uuid', self::JOB_UUID)->first();
         $this->assertSame('failed', $state->status);
         $this->assertSame(23, (int) $state->last_sequence);
     }
@@ -82,10 +85,10 @@ final class PostgresTransitionStoreTest extends IntegrationTestCase
         // Replay an earlier processing transition after the terminal one.
         $at = CarbonImmutable::parse('2026-05-31T10:00:01+00:00');
         $store->record([
-            new JobTransition('u-1', 11, TransitionType::PROCESSING, 'App\\Jobs\\X', 'default', 'tenant-1', 1, $at, null, null, null, []),
+            new JobTransition(self::JOB_UUID, 11, TransitionType::PROCESSING, 'App\\Jobs\\X', 'default', 'tenant-1', 1, $at, null, null, null, []),
         ]);
 
-        $state = $this->db()->table('job_state')->where('job_uuid', 'u-1')->first();
+        $state = $this->db()->table('job_state')->where('job_uuid', self::JOB_UUID)->first();
         $this->assertSame('failed', $state->status, 'older sequence must not overwrite the terminal state');
         $this->assertSame(23, (int) $state->last_sequence);
     }

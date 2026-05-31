@@ -14,7 +14,7 @@ final class SequenceAssignerTest extends TestCase
     #[Test]
     public function it_assigns_deterministic_sequences_per_attempt_and_kind(): void
     {
-        $assigner = new SequenceAssigner();
+        $assigner = new SequenceAssigner;
 
         $this->assertSame(0, $assigner->assign(TransitionType::QUEUED, 0));
         $this->assertSame(11, $assigner->assign(TransitionType::PROCESSING, 1));
@@ -26,7 +26,7 @@ final class SequenceAssignerTest extends TestCase
     #[Test]
     public function redelivery_of_the_same_event_reproduces_the_same_sequence(): void
     {
-        $assigner = new SequenceAssigner();
+        $assigner = new SequenceAssigner;
 
         $first = $assigner->assign(TransitionType::FAILED, 2);
         $second = $assigner->assign(TransitionType::FAILED, 2);

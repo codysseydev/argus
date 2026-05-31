@@ -57,11 +57,11 @@ final class QueueEventSubscriberTest extends TestCase
     {
         return new QueueEventSubscriber(
             buffer: $buffer,
-            sequence: new SequenceAssigner(),
+            sequence: new SequenceAssigner,
             fingerprinter: new ExceptionFingerprinter(5, ''),
             correlation: new CorrelationExtractor(['request_id']),
-            tenant: new NullTenantResolver(),
-            logger: new NullLogger(),
+            tenant: new NullTenantResolver,
+            logger: new NullLogger,
             except: [],
             messageMaxLength: 1000,
         );
@@ -74,22 +74,23 @@ final class QueueEventSubscriberTest extends TestCase
             public string $request_id = 'r-1';
         };
 
-        // NOTE: JobQueued's constructor arg order is version-sensitive. If this
-        // line errors on first run, adjust the positional args to match the
-        // installed Laravel version; the asserted behavior is unchanged.
+        // NOTE: JobQueued's constructor arg order is version-sensitive. Laravel 13.12
+        // signature: (connectionName, queue, id, job, payload, delay). The asserted
+        // behavior is unchanged.
         return new JobQueued(
-            'redis',
-            'id-1',
-            $job,
-            json_encode(['uuid' => 'u-1', 'displayName' => $job::class]),
-            null,
+            connectionName: 'redis',
+            queue: 'default',
+            id: 'id-1',
+            job: $job,
+            payload: json_encode(['uuid' => 'u-1', 'displayName' => $job::class]),
+            delay: null,
         );
     }
 
     #[Test]
     public function it_builds_a_queued_transition_and_pushes_it(): void
     {
-        $buffer = new RecordingBuffer();
+        $buffer = new RecordingBuffer;
 
         $this->subscriber($buffer)->handleQueued($this->queuedEvent());
 
@@ -104,7 +105,7 @@ final class QueueEventSubscriberTest extends TestCase
     #[Test]
     public function a_buffer_failure_never_throws_into_the_worker(): void
     {
-        $subscriber = $this->subscriber(new ThrowingBuffer());
+        $subscriber = $this->subscriber(new ThrowingBuffer);
 
         // Must not throw. If push() bubbled up, the queue worker would crash.
         $subscriber->handleQueued($this->queuedEvent());

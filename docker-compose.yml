@@ -22,10 +22,13 @@ services:
       POSTGRES_DB: testing
       POSTGRES_USER: argus
       POSTGRES_PASSWORD: argus
-    ports:
-      - "5432:5432"
+    # No host port binding: the php service reaches Postgres over the internal
+    # docker network (host port 5432 is taken by another project).
+    expose:
+      - "5432"
 
   redis:
     image: redis:7-alpine
-    ports:
-      - "6379:6379"
+    # No host port binding: reached over the internal docker network.
+    expose:
+      - "6379"

@@ -41,7 +41,10 @@ final class RedisListBuffer implements TransitionBuffer
     public function ack(array $transitions): void
     {
         foreach ($transitions as $transition) {
-            $this->redis->command('LREM', [$this->inflightKey(), 1, $this->encode($transition)]);
+            // Use the typed lrem() method (key, count, value) so Laravel applies the
+            // phpredis-specific argument reordering; the generic command('LREM', ...)
+            // path forwards args raw and phpredis then rejects the count/value order.
+            $this->redis->lrem($this->inflightKey(), 1, $this->encode($transition));
         }
     }
 

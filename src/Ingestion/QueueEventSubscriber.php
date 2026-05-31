@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace Argus\Ingestion;
 
 use Argus\Contracts\TransitionBuffer;
-use Argus\Support\CorrelationExtractor;
 use Argus\Support\Contracts\TenantResolver;
+use Argus\Support\CorrelationExtractor;
 use Argus\Support\ExceptionFingerprinter;
 use Argus\Support\JobTransition;
 use Argus\Support\SequenceAssigner;

@@ -44,6 +44,7 @@ final class CorrelationExtractorTest extends TestCase
         $job = new class
         {
             public string $tenant_id = 'tenant-7';
+
             public string $password = 'LEAK';
         };
 

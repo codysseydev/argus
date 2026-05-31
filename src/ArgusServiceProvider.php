@@ -43,7 +43,7 @@ final class ArgusServiceProvider extends ServiceProvider
         $this->app->singleton(TenantResolver::class, function (Application $app) {
             $class = config('argus.tenant.resolver');
 
-            return $class ? $app->make($class) : new NullTenantResolver();
+            return $class ? $app->make($class) : new NullTenantResolver;
         });
 
         $this->app->singleton(TransitionBuffer::class, fn (Application $app) => $this->makeBuffer($app));

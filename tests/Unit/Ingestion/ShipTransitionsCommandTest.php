@@ -79,9 +79,9 @@ final class ShipTransitionsCommandTest extends TestCase
     #[Test]
     public function it_drains_writes_and_acks_one_batch(): void
     {
-        $buffer = new ArrayBuffer();
+        $buffer = new ArrayBuffer;
         $buffer->push($this->transition());
-        $store = new CountingStore();
+        $store = new CountingStore;
 
         $this->app->instance(TransitionBuffer::class, $buffer);
         $this->app->instance(TransitionStore::class, $store);
@@ -96,11 +96,11 @@ final class ShipTransitionsCommandTest extends TestCase
     #[Test]
     public function a_store_failure_does_not_ack_so_the_backlog_is_retained(): void
     {
-        $buffer = new ArrayBuffer();
+        $buffer = new ArrayBuffer;
         $buffer->push($this->transition());
 
         $this->app->instance(TransitionBuffer::class, $buffer);
-        $this->app->instance(TransitionStore::class, new FailingStore());
+        $this->app->instance(TransitionStore::class, new FailingStore);
 
         $this->artisan(ShipTransitionsCommand::class, ['--max-cycles' => 1])
             ->assertExitCode(0);

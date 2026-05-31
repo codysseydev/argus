@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Argus\Tests;
 
+use Illuminate\Database\ConnectionInterface;
 use Throwable;
 
 abstract class IntegrationTestCase extends TestCase
@@ -25,7 +26,7 @@ abstract class IntegrationTestCase extends TestCase
         $this->artisan('migrate:fresh', ['--database' => $this->connection])->run();
     }
 
-    protected function db(): \Illuminate\Database\ConnectionInterface
+    protected function db(): ConnectionInterface
     {
         return $this->app['db']->connection($this->connection);
     }
