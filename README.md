@@ -123,6 +123,131 @@ changes what is dropped on the next run, with no code change.
 'retention_days' => 30,
 ```
 
+## Saved searches
+
+A saved search persists a named `JobFilter` so an engineer can re-run it later. It
+goes through the same swappable storage seam as everything else (`Argus\Contracts\
+SavedSearchStore`, Postgres implementation selected by `config('argus.store')`).
+Inject `Argus\SavedSearches\SavedSearchService`.
+
+```php
+use Argus\Query\FilterBuilder;
+use Argus\SavedSearches\SavedSearchService;
+use Argus\Support\TransitionType;
+
+public function __construct(private SavedSearchService $searches) {}
+
+// Define a saved search: a name + the same filter object you pass to search().
+$saved = $this->searches->create(
+    'failed-emails',
+    FilterBuilder::make()
+        ->queue('emails')
+        ->status(TransitionType::FAILED)
+        ->build(),
+);
+
+$all  = $this->searches->all();          // list<SavedSearch>
+$one  = $this->searches->find($saved->id);
+$this->searches->update($saved->id, 'failed-emails', $newFilter);
+$this->searches->delete($saved->id);
+
+// Re-run it. Returns the same list<JobSummary> as running the inline filter.
+$jobs = $this->searches->results($saved->id);
+```
+
+The filter is stored via a backend-agnostic codec (`Argus\Query\FilterCodec`), so a
+reconstructed filter is equal to the original and re-runs to exactly the same rows.
+
+## Threshold alerts
+
+Attach a rule to a saved search: when the search matches more than `threshold` jobs
+over a rolling `windowSeconds` lookback, Argus fires an alert. Inject
+`Argus\Alerting\AlertService`.
+
+```php
+use Argus\Alerting\AlertService;
+
+public function __construct(private AlertService $alerts) {}
+
+$rule = $this->alerts->attach(
+    savedSearchId: $saved->id,
+    name: 'too-many-failed-emails',
+    threshold: 50,          // fire when MORE THAN 50 jobs match
+    windowSeconds: 900,     // over a rolling 15-minute window (overrides the saved filter's since/until)
+    cooldownSeconds: 1800,  // damp flapping: suppress re-alerts within 30 minutes
+    sinks: ['slack'],       // which sink(s) to notify (keys from config('argus.alerting.sinks'))
+    enabled: true,
+);
+
+$this->alerts->all();
+$this->alerts->forSavedSearch($saved->id);
+$this->alerts->update($rule->id, 'too-many-failed-emails', 100, 900, 1800, ['slack', 'webhook'], true);
+$this->alerts->delete($rule->id);
+```
+
+The evaluator (`Argus\Alerting\AlertEvaluator`) re-runs each enabled rule on a schedule.
+It alerts on the **transition into breach** only: while a search keeps breaching it does
+not re-alert every interval; it re-alerts after the search recovers (drops at or below
+the threshold) and breaches again. `cooldownSeconds` additionally suppresses rapid
+re-alerts caused by flapping.
+
+Argus wires `argus:evaluate-alerts` onto Laravel's scheduler for you (every 5 minutes
+by default), so you do not need to add it to `routes/console.php`:
+
+```php
+// config/argus.php
+'alerting' => [
+    'enabled' => true,           // set false to register the schedule yourself
+    'cadence' => '*/5 * * * *',  // cron expression for how often alerts evaluate
+    'sinks' => [
+        'slack'   => ['webhook_url' => env('ARGUS_SLACK_WEBHOOK_URL')],
+        'webhook' => ['url' => env('ARGUS_ALERT_WEBHOOK_URL'), 'headers' => []],
+    ],
+],
+```
+
+Evaluation never blocks. Counting each rule is a cheap `COUNT(*)`; delivery is dispatched
+to a queued `DeliverAlertJob` (with retries and backoff). If a sink is down the job is
+retried, so the alert is retained, not lost, and a slow or failing sink never stalls the
+evaluator or other rules. (`DeliverAlertJob` is in `capture.except`, so Argus does not
+observe its own alert deliveries.)
+
+### Adding a custom sink
+
+Sinks live behind `Argus\Contracts\AlertSink`. Slack and a generic webhook ship in the box.
+Adding PagerDuty, email, or anything else is implementing the interface and registering it,
+no core changes:
+
+```php
+use Argus\Alerting\AlertNotification;
+use Argus\Contracts\AlertSink;
+
+final readonly class PagerDutySink implements AlertSink
+{
+    public function name(): string
+    {
+        return 'pagerduty'; // the key a rule references in its sinks list
+    }
+
+    public function send(AlertNotification $notification): void
+    {
+        // POST $notification to PagerDuty. Throw on failure so the queued job retries.
+    }
+}
+```
+
+Register it on the `AlertSinkRegistry` singleton from your own service provider, then
+reference `'pagerduty'` in any rule's `sinks`:
+
+```php
+use Argus\Alerting\AlertSinkRegistry;
+
+public function boot(AlertSinkRegistry $sinks): void
+{
+    $sinks->register(new PagerDutySink(/* ... */));
+}
+```
+
 ## The buffer choice
 
 The capture path must never block or slow a worker, so listeners do not write to
@@ -154,7 +279,13 @@ backend (`database/migrations/postgres`) and are only loaded/published for that 
 The read side (`Argus\Contracts\TransitionQuery`) is the same seam: the Postgres store
 implements both the write and read contracts. The query layer (`Argus\Query`) compiles
 to a backend-agnostic `JobFilter` and contains no SQL itself, so a future OpenSearch
-backend implements three read methods and is selected by one config value.
+backend implements the read methods and is selected by one config value.
+
+Saved searches (`Argus\Contracts\SavedSearchStore`) and alert rules
+(`Argus\Contracts\AlertRuleStore`) follow the identical pattern: an interface here, a
+Postgres implementation under `Storage/Postgres`, selected by the same `config('argus.store')`
+value. Their backend-specific migrations live in `database/migrations/postgres` with the
+rest. Nothing in the service or alerting layer knows the backend.
 
 ## What Argus never stores
 

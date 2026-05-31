@@ -32,6 +32,16 @@ final readonly class JobQueryService
     }
 
     /**
+     * Total number of current-state rows matching the filter, ignoring its
+     * limit/offset paging. This is the signal threshold alert rules compare
+     * against, so it must reflect the full match set, not just one page.
+     */
+    public function count(JobFilter $filter): int
+    {
+        return $this->store->count($filter);
+    }
+
+    /**
      * The full ordered lifecycle of a single job, ascending by sequence. Empty
      * for an unknown job_uuid.
      *

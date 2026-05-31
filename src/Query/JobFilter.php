@@ -34,4 +34,31 @@ final readonly class JobFilter
     {
         return $this->correlationKey !== null && $this->correlationValue !== null;
     }
+
+    /**
+     * Clone this filter with its time window replaced and every other constraint
+     * preserved. The alert evaluator owns the window (it is the rolling
+     * lookback the rule counts over), while the saved search owns everything
+     * else (tenant, queue, status, correlation). Stamping a fresh window onto
+     * the stored filter at evaluation time keeps those two concerns separate:
+     * the operator's saved criteria never carry a frozen since/until, and the
+     * evaluator never has to know what those criteria are.
+     */
+    public function withWindow(CarbonImmutable $since, CarbonImmutable $until): self
+    {
+        return new self(
+            jobClass: $this->jobClass,
+            queue: $this->queue,
+            tenantId: $this->tenantId,
+            status: $this->status,
+            attemptMin: $this->attemptMin,
+            attemptMax: $this->attemptMax,
+            since: $since,
+            until: $until,
+            correlationKey: $this->correlationKey,
+            correlationValue: $this->correlationValue,
+            limit: $this->limit,
+            offset: $this->offset,
+        );
+    }
 }

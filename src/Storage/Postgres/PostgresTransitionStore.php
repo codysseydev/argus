@@ -118,7 +118,35 @@ final class PostgresTransitionStore implements TransitionQuery, TransitionStore
     public function search(JobFilter $filter): array
     {
         $query = $this->db->table('job_state');
+        $this->applyStateFilters($query, $filter);
 
+        $rows = $query
+            ->orderByDesc('dispatched_at')
+            ->limit($filter->limit)
+            ->offset($filter->offset)
+            ->get();
+
+        return array_map($this->toSummary(...), $rows->all());
+    }
+
+    public function count(JobFilter $filter): int
+    {
+        // Threshold alerting needs the true size of the match set, so this shares
+        // search()'s predicates verbatim but omits paging (limit/offset) and the
+        // ordering search() applies purely for presentation.
+        $query = $this->db->table('job_state');
+        $this->applyStateFilters($query, $filter);
+
+        return (int) $query->count();
+    }
+
+    /**
+     * The shared WHERE predicates over job_state, ANDed together. Extracted so
+     * search() and count() match exactly the same rows; only paging/ordering,
+     * which count() must ignore, differ between the two callers.
+     */
+    private function applyStateFilters(Builder $query, JobFilter $filter): void
+    {
         if ($filter->jobClass !== null) {
             $query->where('job_class', $filter->jobClass);
         }
@@ -152,14 +180,6 @@ final class PostgresTransitionStore implements TransitionQuery, TransitionStore
                     ->where('value', $filter->correlationValue);
             });
         }
-
-        $rows = $query
-            ->orderByDesc('dispatched_at')
-            ->limit($filter->limit)
-            ->offset($filter->offset)
-            ->get();
-
-        return array_map($this->toSummary(...), $rows->all());
     }
 
     public function history(string $jobUuid): array

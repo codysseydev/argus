@@ -11,6 +11,7 @@ use Argus\Query\JobFilter;
 use Argus\Query\JobQueryService;
 use Argus\Query\JobSummary;
 use Argus\Query\TransitionRecord;
+use Argus\Support\TransitionType;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
@@ -26,11 +27,14 @@ final class FakeTransitionQuery implements TransitionQuery
 
     public ?JobFilter $groupedWith = null;
 
+    public ?JobFilter $countedWith = null;
+
     /** @param list<JobSummary> $summaries @param list<TransitionRecord> $records @param list<FailureGroup> $groups */
     public function __construct(
         public array $summaries = [],
         public array $records = [],
         public array $groups = [],
+        public int $count = 0,
     ) {}
 
     public function search(JobFilter $filter): array
@@ -52,6 +56,13 @@ final class FakeTransitionQuery implements TransitionQuery
         $this->groupedWith = $filter;
 
         return $this->groups;
+    }
+
+    public function count(JobFilter $filter): int
+    {
+        $this->countedWith = $filter;
+
+        return $this->count;
     }
 }
 
@@ -90,5 +101,17 @@ final class JobQueryServiceTest extends TestCase
         (new JobQueryService($store))->groupFailures($filter);
 
         $this->assertSame($filter, $store->groupedWith);
+    }
+
+    #[Test]
+    public function count_delegates_to_the_store_and_returns_its_total(): void
+    {
+        $store = new FakeTransitionQuery(count: 7);
+        $filter = FilterBuilder::make()->status(TransitionType::FAILED)->build();
+
+        $result = (new JobQueryService($store))->count($filter);
+
+        $this->assertSame(7, $result);
+        $this->assertSame($filter, $store->countedWith);
     }
 }

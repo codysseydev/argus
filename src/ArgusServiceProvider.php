@@ -4,15 +4,28 @@ declare(strict_types=1);
 
 namespace Argus;
 
+use Argus\Alerting\AlertEvaluator;
+use Argus\Alerting\AlertService;
+use Argus\Alerting\AlertSinkRegistry;
+use Argus\Alerting\EvaluateAlertsCommand;
+use Argus\Alerting\Sinks\SlackSink;
+use Argus\Alerting\Sinks\WebhookSink;
+use Argus\Contracts\AlertRuleStore;
+use Argus\Contracts\AlertSink;
+use Argus\Contracts\SavedSearchStore;
 use Argus\Contracts\TransitionBuffer;
 use Argus\Contracts\TransitionQuery;
 use Argus\Contracts\TransitionStore;
 use Argus\Ingestion\QueueEventSubscriber;
 use Argus\Ingestion\RedisListBuffer;
 use Argus\Ingestion\ShipTransitionsCommand;
+use Argus\Query\FilterCodec;
 use Argus\Query\JobQueryService;
+use Argus\SavedSearches\SavedSearchService;
 use Argus\Storage\Postgres\ManagePartitionsCommand;
 use Argus\Storage\Postgres\PartitionManager;
+use Argus\Storage\Postgres\PostgresAlertRuleStore;
+use Argus\Storage\Postgres\PostgresSavedSearchStore;
 use Argus\Storage\Postgres\PostgresTransitionStore;
 use Argus\Support\Contracts\TenantResolver;
 use Argus\Support\CorrelationExtractor;
@@ -20,11 +33,14 @@ use Argus\Support\ExceptionFingerprinter;
 use Argus\Support\MessageScrubber;
 use Argus\Support\NullTenantResolver;
 use Argus\Support\SequenceAssigner;
+use Carbon\FactoryImmutable;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Contracts\Events\Dispatcher;
 use Illuminate\Contracts\Foundation\Application;
+use Illuminate\Http\Client\Factory as HttpFactory;
 use Illuminate\Support\ServiceProvider;
 use InvalidArgumentException;
+use Psr\Clock\ClockInterface;
 use Psr\Log\LoggerInterface;
 
 final class ArgusServiceProvider extends ServiceProvider
@@ -71,6 +87,8 @@ final class ArgusServiceProvider extends ServiceProvider
 
         $this->app->singleton(JobQueryService::class);
 
+        $this->registerMonitoring();
+
         $this->app->singleton(QueueEventSubscriber::class, fn (Application $app) => new QueueEventSubscriber(
             buffer: $app->make(TransitionBuffer::class),
             sequence: $app->make(SequenceAssigner::class),
@@ -104,10 +122,12 @@ final class ArgusServiceProvider extends ServiceProvider
             $this->commands([
                 ShipTransitionsCommand::class,
                 ManagePartitionsCommand::class,
+                EvaluateAlertsCommand::class,
             ]);
         }
 
         $this->scheduleMaintenance();
+        $this->scheduleAlerts();
     }
 
     private function scheduleMaintenance(): void
@@ -122,6 +142,96 @@ final class ArgusServiceProvider extends ServiceProvider
             $schedule->command(ManagePartitionsCommand::class)
                 ->dailyAt((string) config('argus.schedule.partitions_at', '00:10'))
                 ->name('argus-partitions')
+                ->withoutOverlapping();
+        });
+    }
+
+    /**
+     * Saved searches + threshold alerting. Storage goes through the same swappable
+     * seam as transitions: an interface here, a config-selected concrete store, so
+     * a future OpenSearch backend implements the same interfaces with no service
+     * changes. Sinks are pluggable behind {@see AlertSinkRegistry}; the host app
+     * registers custom sinks (PagerDuty, email) on that singleton.
+     */
+    private function registerMonitoring(): void
+    {
+        $this->app->singleton(FilterCodec::class);
+
+        // PSR clock so the alert cool-down logic is deterministically testable.
+        $this->app->bind(ClockInterface::class, fn () => new FactoryImmutable);
+
+        $this->app->singleton(SavedSearchStore::class, fn (Application $app) => $this->makeSavedSearchStore($app));
+        $this->app->singleton(AlertRuleStore::class, fn (Application $app) => $this->makeAlertRuleStore($app));
+
+        $this->app->singleton(SavedSearchService::class);
+        $this->app->singleton(AlertService::class);
+        $this->app->singleton(AlertEvaluator::class);
+
+        $this->app->singleton(AlertSinkRegistry::class, fn (Application $app) => $this->makeSinkRegistry($app));
+    }
+
+    private function makeSavedSearchStore(Application $app): SavedSearchStore
+    {
+        $store = config('argus.store', 'postgres');
+
+        return match ($store) {
+            'postgres' => new PostgresSavedSearchStore(
+                $app->make('db')->connection(config('argus.stores.postgres.connection', 'pgsql')),
+                $app->make(FilterCodec::class),
+            ),
+            default => throw new InvalidArgumentException("Unknown argus store [{$store}]"),
+        };
+    }
+
+    private function makeAlertRuleStore(Application $app): AlertRuleStore
+    {
+        $store = config('argus.store', 'postgres');
+
+        return match ($store) {
+            'postgres' => new PostgresAlertRuleStore(
+                $app->make('db')->connection(config('argus.stores.postgres.connection', 'pgsql')),
+            ),
+            default => throw new InvalidArgumentException("Unknown argus store [{$store}]"),
+        };
+    }
+
+    /**
+     * Slack and webhook ship in the box; each is registered only when configured.
+     * Any additional sink is a matter of implementing {@see AlertSink}
+     * and calling register() on this singleton from the host app's provider.
+     */
+    private function makeSinkRegistry(Application $app): AlertSinkRegistry
+    {
+        $registry = new AlertSinkRegistry;
+        $http = $app->make(HttpFactory::class);
+
+        $slackUrl = config('argus.alerting.sinks.slack.webhook_url');
+        if (is_string($slackUrl) && $slackUrl !== '') {
+            $registry->register(new SlackSink($http, $slackUrl));
+        }
+
+        $webhookUrl = config('argus.alerting.sinks.webhook.url');
+        if (is_string($webhookUrl) && $webhookUrl !== '') {
+            $registry->register(new WebhookSink(
+                $http,
+                $webhookUrl,
+                (array) config('argus.alerting.sinks.webhook.headers', []),
+            ));
+        }
+
+        return $registry;
+    }
+
+    private function scheduleAlerts(): void
+    {
+        if (! config('argus.alerting.enabled', true)) {
+            return;
+        }
+
+        $this->callAfterResolving(Schedule::class, function (Schedule $schedule) {
+            $schedule->command(EvaluateAlertsCommand::class)
+                ->cron((string) config('argus.alerting.cadence', '*/5 * * * *'))
+                ->name('argus-evaluate-alerts')
                 ->withoutOverlapping();
         });
     }

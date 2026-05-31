@@ -1,6 +1,8 @@
 <?php
 
 declare(strict_types=1);
+use Argus\Alerting\DeliverAlertJob;
+use Argus\Alerting\EvaluateAlertsCommand;
 use Argus\Ingestion\ShipTransitionsCommand;
 use Argus\Storage\Postgres\ManagePartitionsCommand;
 
@@ -25,6 +27,32 @@ return [
     'schedule' => [
         'enabled' => filter_var(env('ARGUS_SCHEDULE', true), FILTER_VALIDATE_BOOL),
         'partitions_at' => env('ARGUS_PARTITIONS_AT', '00:10'),
+    ],
+
+    // Threshold alerting on saved searches. The evaluator re-runs each enabled
+    // alert rule's saved search over a rolling window and fires when the match
+    // count exceeds the rule's threshold. Delivery is dispatched to the queue so
+    // a down sink never blocks evaluation and a breaching alert is never lost.
+    'alerting' => [
+        // When enabled, the package registers argus:evaluate-alerts on Laravel's
+        // scheduler at the cron cadence below. Set false to wire it yourself.
+        'enabled' => filter_var(env('ARGUS_ALERTING', true), FILTER_VALIDATE_BOOL),
+
+        // Cron expression for how often alerts are evaluated. Default: every 5 minutes.
+        'cadence' => env('ARGUS_ALERT_CADENCE', '*/5 * * * *'),
+
+        // Sinks the evaluator can route to. A rule references a sink by its key
+        // here (e.g. ['slack']). Adding PagerDuty/email is implementing AlertSink
+        // and registering it on the AlertSinkRegistry; nothing is hardcoded.
+        'sinks' => [
+            'slack' => [
+                'webhook_url' => env('ARGUS_SLACK_WEBHOOK_URL'),
+            ],
+            'webhook' => [
+                'url' => env('ARGUS_ALERT_WEBHOOK_URL'),
+                'headers' => [],
+            ],
+        ],
     ],
 
     'buffer' => [
@@ -62,6 +90,8 @@ return [
         'except' => [
             ShipTransitionsCommand::class,
             ManagePartitionsCommand::class,
+            EvaluateAlertsCommand::class,
+            DeliverAlertJob::class,
         ],
     ],
 ];

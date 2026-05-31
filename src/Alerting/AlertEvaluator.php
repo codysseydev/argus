@@ -1,0 +1,114 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Argus\Alerting;
+
+use Argus\Contracts\AlertRuleStore;
+use Argus\Contracts\SavedSearchStore;
+use Argus\Query\JobQueryService;
+use Carbon\CarbonImmutable;
+use Illuminate\Contracts\Bus\Dispatcher;
+use Psr\Clock\ClockInterface;
+use Psr\Log\LoggerInterface;
+use Throwable;
+
+/**
+ * The periodic engine behind saved-search threshold alerts. One {@see run()} is
+ * one evaluation pass over every enabled rule; the scheduler drives it via
+ * {@see EvaluateAlertsCommand}.
+ *
+ * For each rule the evaluator re-runs the saved search's filter over the rule's
+ * rolling window, counts the matches, and lets the pure {@see AlertRule::decide()}
+ * state machine work out whether this is a fresh OK -> BREACHING edge worth
+ * paging on. The evaluator owns side effects the rule deliberately does not:
+ * persisting the new state via {@see AlertRuleStore::recordEvaluation()} and
+ * dispatching delivery.
+ *
+ * Two non-blocking guarantees are baked in here, both about isolation:
+ *
+ *  - Per rule: the body is wrapped in try/catch(Throwable). A single broken rule
+ *    (a deleted saved search, a malformed filter, a transient query error) is
+ *    logged and skipped so it cannot stall the rest of the work-list.
+ *  - Per pass: the evaluator NEVER calls a sink. It only dispatches
+ *    {@see DeliverAlertJob}s onto the queue, so counting stays cheap and a down
+ *    or slow sink can never block the loop or delay the next rule.
+ *
+ * Time comes from an injected {@see ClockInterface} rather than CarbonImmutable::now()
+ * so a run is deterministic under test: the same clock drives the window
+ * boundaries, the cooldown comparison inside decide(), and the notification's
+ * observedAt, keeping all three consistent within a single pass.
+ */
+final readonly class AlertEvaluator
+{
+    public function __construct(
+        private AlertRuleStore $rules,
+        private SavedSearchStore $searches,
+        private JobQueryService $query,
+        private Dispatcher $bus,
+        private LoggerInterface $logger,
+        private ClockInterface $clock,
+    ) {}
+
+    public function run(): void
+    {
+        $now = CarbonImmutable::instance($this->clock->now());
+
+        foreach ($this->rules->enabled() as $rule) {
+            try {
+                $this->evaluate($rule, $now);
+            } catch (Throwable $e) {
+                // One bad rule must not stall the rest. Log and move on; the next
+                // pass re-evaluates it from its last persisted state.
+                $this->logger->error('Argus alert rule evaluation failed.', [
+                    'rule_id' => $rule->id,
+                    'exception' => $e,
+                ]);
+            }
+        }
+    }
+
+    private function evaluate(AlertRule $rule, CarbonImmutable $now): void
+    {
+        $saved = $this->searches->find($rule->savedSearchId);
+
+        if ($saved === null) {
+            // The rule outlived its saved search. Nothing to count against, so
+            // skip it rather than guess at a filter.
+            $this->logger->warning('Argus alert rule references an unknown saved search.', [
+                'rule_id' => $rule->id,
+                'saved_search_id' => $rule->savedSearchId,
+            ]);
+
+            return;
+        }
+
+        $filter = $saved->filter->withWindow($now->subSeconds($rule->windowSeconds), $now);
+        $count = $this->query->count($filter);
+
+        $decision = $rule->decide($count, $now);
+        $this->rules->recordEvaluation($decision->rule);
+
+        if (! $decision->shouldFire) {
+            return;
+        }
+
+        // Fan the fired alert out to every configured sink as an independent,
+        // independently-retried delivery job. Dispatch only; never deliver here.
+        foreach ($rule->sinks as $sinkName) {
+            $this->bus->dispatch(new DeliverAlertJob(
+                new AlertNotification(
+                    ruleId: $rule->id,
+                    ruleName: $rule->name,
+                    savedSearchId: $saved->id,
+                    savedSearchName: $saved->name,
+                    threshold: $rule->threshold,
+                    count: $count,
+                    windowSeconds: $rule->windowSeconds,
+                    observedAt: $now,
+                ),
+                $sinkName,
+            ));
+        }
+    }
+}

@@ -30,6 +30,12 @@ interface TransitionQuery
     public function search(JobFilter $filter): array;
 
     /**
+     * Total rows matching the filter (same predicates as search() minus
+     * limit/offset). Used by threshold alerting.
+     */
+    public function count(JobFilter $filter): int;
+
+    /**
      * Full ordered transition history for one job, ascending by sequence.
      * An unknown job_uuid returns an empty array.
      *
