@@ -9,6 +9,7 @@ use Argus\Support\Contracts\TenantResolver;
 use Argus\Support\CorrelationExtractor;
 use Argus\Support\ExceptionFingerprinter;
 use Argus\Support\JobTransition;
+use Argus\Support\MessageScrubber;
 use Argus\Support\SequenceAssigner;
 use Argus\Support\TransitionType;
 use Carbon\CarbonImmutable;
@@ -37,6 +38,7 @@ final class QueueEventSubscriber
         private CorrelationExtractor $correlation,
         private TenantResolver $tenant,
         private LoggerInterface $logger,
+        private MessageScrubber $scrubber,
         private array $except,
         private int $messageMaxLength,
     ) {}
@@ -155,7 +157,7 @@ final class QueueEventSubscriber
             occurredAt: CarbonImmutable::now(),
             durationMs: $durationMs,
             exceptionFingerprint: $exception ? $this->fingerprinter->fingerprint($exception) : null,
-            exceptionMessage: $exception ? Str::limit($exception->getMessage(), $this->messageMaxLength, '') : null,
+            exceptionMessage: $exception ? $this->scrubber->scrub(Str::limit($exception->getMessage(), $this->messageMaxLength, '')) : null,
             correlationIds: $jobInstance ? $this->correlation->extract($jobInstance) : [],
         );
 

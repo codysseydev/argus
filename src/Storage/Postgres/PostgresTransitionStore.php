@@ -4,11 +4,19 @@ declare(strict_types=1);
 
 namespace Argus\Storage\Postgres;
 
+use Argus\Contracts\TransitionQuery;
 use Argus\Contracts\TransitionStore;
+use Argus\Query\FailureGroup;
+use Argus\Query\JobFilter;
+use Argus\Query\JobSummary;
+use Argus\Query\TransitionRecord;
 use Argus\Support\JobTransition;
+use Argus\Support\TransitionType;
+use Carbon\CarbonImmutable;
 use Illuminate\Database\ConnectionInterface;
+use Illuminate\Database\Query\Builder;
 
-final class PostgresTransitionStore implements TransitionStore
+final class PostgresTransitionStore implements TransitionQuery, TransitionStore
 {
     public function __construct(
         private ConnectionInterface $db,
@@ -105,5 +113,172 @@ final class PostgresTransitionStore implements TransitionStore
                 [$t->jobUuid, (string) $key, (string) $value],
             );
         }
+    }
+
+    public function search(JobFilter $filter): array
+    {
+        $query = $this->db->table('job_state');
+
+        if ($filter->jobClass !== null) {
+            $query->where('job_class', $filter->jobClass);
+        }
+        if ($filter->queue !== null) {
+            $query->where('queue', $filter->queue);
+        }
+        if ($filter->tenantId !== null) {
+            $query->where('tenant_id', $filter->tenantId);
+        }
+        if ($filter->status !== null) {
+            $query->where('status', $filter->status->value);
+        }
+        if ($filter->attemptMin !== null) {
+            $query->where('attempts', '>=', $filter->attemptMin);
+        }
+        if ($filter->attemptMax !== null) {
+            $query->where('attempts', '<=', $filter->attemptMax);
+        }
+        if ($filter->since !== null) {
+            $query->where('dispatched_at', '>=', $this->ts($filter->since));
+        }
+        if ($filter->until !== null) {
+            $query->where('dispatched_at', '<=', $this->ts($filter->until));
+        }
+        if ($filter->hasCorrelation()) {
+            $query->whereExists(function (Builder $sub) use ($filter) {
+                $sub->selectRaw('1')
+                    ->from('job_correlation')
+                    ->whereColumn('job_correlation.job_uuid', 'job_state.job_uuid')
+                    ->where('key', $filter->correlationKey)
+                    ->where('value', $filter->correlationValue);
+            });
+        }
+
+        $rows = $query
+            ->orderByDesc('dispatched_at')
+            ->limit($filter->limit)
+            ->offset($filter->offset)
+            ->get();
+
+        return array_map($this->toSummary(...), $rows->all());
+    }
+
+    public function history(string $jobUuid): array
+    {
+        $rows = $this->db->table('job_transitions')
+            ->where('job_uuid', $jobUuid)
+            ->orderBy('sequence')
+            ->get();
+
+        return array_map($this->toRecord(...), $rows->all());
+    }
+
+    public function groupFailures(JobFilter $filter): array
+    {
+        $query = $this->db->table('job_transitions as t')
+            ->where('t.transition', TransitionType::FAILED->value)
+            ->whereNotNull('t.exception_fp');
+
+        if ($filter->since !== null) {
+            $query->where('t.occurred_at', '>=', $this->ts($filter->since));
+        }
+        if ($filter->until !== null) {
+            $query->where('t.occurred_at', '<=', $this->ts($filter->until));
+        }
+        if ($filter->attemptMin !== null) {
+            $query->where('t.attempt', '>=', $filter->attemptMin);
+        }
+        if ($filter->attemptMax !== null) {
+            $query->where('t.attempt', '<=', $filter->attemptMax);
+        }
+
+        // Class/queue/tenant live on job_state, not the transitions table; join only
+        // when one of them is filtered so the common (window-only) grouping stays lean.
+        if ($filter->jobClass !== null || $filter->queue !== null || $filter->tenantId !== null) {
+            $query->join('job_state as s', 's.job_uuid', '=', 't.job_uuid');
+            if ($filter->jobClass !== null) {
+                $query->where('s.job_class', $filter->jobClass);
+            }
+            if ($filter->queue !== null) {
+                $query->where('s.queue', $filter->queue);
+            }
+            if ($filter->tenantId !== null) {
+                $query->where('s.tenant_id', $filter->tenantId);
+            }
+        }
+
+        if ($filter->hasCorrelation()) {
+            $query->whereExists(function (Builder $sub) use ($filter) {
+                $sub->selectRaw('1')
+                    ->from('job_correlation')
+                    ->whereColumn('job_correlation.job_uuid', 't.job_uuid')
+                    ->where('key', $filter->correlationKey)
+                    ->where('value', $filter->correlationValue);
+            });
+        }
+
+        $rows = $query
+            ->groupBy('t.exception_fp')
+            ->selectRaw(
+                't.exception_fp as fingerprint,
+                 count(*) as cnt,
+                 min(t.occurred_at) as first_seen,
+                 max(t.occurred_at) as last_seen,
+                 max(t.exception_msg) as representative'
+            )
+            ->orderByRaw('count(*) desc')
+            ->get();
+
+        return array_map($this->toFailureGroup(...), $rows->all());
+    }
+
+    private function toSummary(object $row): JobSummary
+    {
+        return new JobSummary(
+            jobUuid: (string) $row->job_uuid,
+            jobClass: (string) $row->job_class,
+            queue: (string) $row->queue,
+            tenantId: $row->tenant_id !== null ? (string) $row->tenant_id : null,
+            status: (string) $row->status,
+            attempts: (int) $row->attempts,
+            dispatchedAt: $this->parse($row->dispatched_at),
+            finishedAt: $this->parse($row->finished_at),
+            durationMs: $row->duration_ms !== null ? (int) $row->duration_ms : null,
+            exceptionFingerprint: $row->exception_fp !== null ? (string) $row->exception_fp : null,
+        );
+    }
+
+    private function toRecord(object $row): TransitionRecord
+    {
+        return new TransitionRecord(
+            jobUuid: (string) $row->job_uuid,
+            sequence: (int) $row->sequence,
+            transition: TransitionType::from((string) $row->transition),
+            attempt: (int) $row->attempt,
+            occurredAt: $this->parse($row->occurred_at),
+            durationMs: $row->duration_ms !== null ? (int) $row->duration_ms : null,
+            exceptionFingerprint: $row->exception_fp !== null ? (string) $row->exception_fp : null,
+            exceptionMessage: $row->exception_msg !== null ? (string) $row->exception_msg : null,
+        );
+    }
+
+    private function toFailureGroup(object $row): FailureGroup
+    {
+        return new FailureGroup(
+            fingerprint: (string) $row->fingerprint,
+            representativeMessage: $row->representative !== null ? (string) $row->representative : null,
+            count: (int) $row->cnt,
+            firstSeen: $this->parse($row->first_seen),
+            lastSeen: $this->parse($row->last_seen),
+        );
+    }
+
+    private function parse(?string $value): ?CarbonImmutable
+    {
+        return $value !== null ? CarbonImmutable::parse($value) : null;
+    }
+
+    private function ts(CarbonImmutable $at): string
+    {
+        return $at->format('Y-m-d H:i:sP');
     }
 }

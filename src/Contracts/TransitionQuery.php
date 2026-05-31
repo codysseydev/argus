@@ -4,13 +4,44 @@ declare(strict_types=1);
 
 namespace Argus\Contracts;
 
+use Argus\Query\FailureGroup;
+use Argus\Query\JobFilter;
+use Argus\Query\JobSummary;
+use Argus\Query\TransitionRecord;
+
 /**
- * Read side. Phase 2 fleshes these out; declared now to lock the seam so the
- * storage backend can implement reads without changing the write contract.
+ * Read side of the storage backend. Implemented by the same concrete store as
+ * {@see TransitionStore} (e.g. PostgresTransitionStore), but kept a separate
+ * interface so ingestion depends only on the write contract and a future
+ * OpenSearch backend can be dropped in by implementing these three methods.
  *
- * Planned methods (Phase 2):
- *   public function currentState(string $jobUuid): ?object;
- *   public function history(string $jobUuid): iterable;
- *   public function search(object $filter): iterable;
+ * Implementations receive only backend-agnostic {@see JobFilter} objects and
+ * return DTOs, never raw rows. ALL backend-specific query construction lives in
+ * the implementation; nothing above this seam emits SQL.
  */
-interface TransitionQuery {}
+interface TransitionQuery
+{
+    /**
+     * Current-state rows matching every supplied filter criterion (AND semantics).
+     * A filter matching nothing returns an empty array, never an error.
+     *
+     * @return list<JobSummary>
+     */
+    public function search(JobFilter $filter): array;
+
+    /**
+     * Full ordered transition history for one job, ascending by sequence.
+     * An unknown job_uuid returns an empty array.
+     *
+     * @return list<TransitionRecord>
+     */
+    public function history(string $jobUuid): array;
+
+    /**
+     * Failures within the filter (its time window and other criteria) grouped by
+     * exception fingerprint, ordered by descending count.
+     *
+     * @return list<FailureGroup>
+     */
+    public function groupFailures(JobFilter $filter): array;
+}

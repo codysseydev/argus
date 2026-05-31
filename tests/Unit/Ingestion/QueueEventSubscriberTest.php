@@ -9,9 +9,11 @@ use Argus\Ingestion\QueueEventSubscriber;
 use Argus\Support\CorrelationExtractor;
 use Argus\Support\ExceptionFingerprinter;
 use Argus\Support\JobTransition;
+use Argus\Support\MessageScrubber;
 use Argus\Support\NullTenantResolver;
 use Argus\Support\SequenceAssigner;
 use Argus\Support\TransitionType;
+use Illuminate\Queue\Events\JobFailed;
 use Illuminate\Queue\Events\JobQueued;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -62,6 +64,7 @@ final class QueueEventSubscriberTest extends TestCase
             correlation: new CorrelationExtractor(['request_id']),
             tenant: new NullTenantResolver,
             logger: new NullLogger,
+            scrubber: new MessageScrubber,
             except: [],
             messageMaxLength: 1000,
         );
@@ -100,6 +103,49 @@ final class QueueEventSubscriberTest extends TestCase
         $this->assertSame(TransitionType::QUEUED, $t->transition);
         $this->assertSame(0, $t->sequence);
         $this->assertSame(['request_id' => 'r-1'], $t->correlationIds);
+    }
+
+    #[Test]
+    public function it_scrubs_identifiers_from_failed_job_exception_messages(): void
+    {
+        $buffer = new RecordingBuffer;
+
+        $job = new class
+        {
+            public function uuid(): string
+            {
+                return 'u-2';
+            }
+
+            public function resolveName(): string
+            {
+                return 'App\\Jobs\\Y';
+            }
+
+            public function getQueue(): string
+            {
+                return 'default';
+            }
+
+            public function attempts(): int
+            {
+                return 1;
+            }
+
+            /** @return array<string, mixed> */
+            public function payload(): array
+            {
+                return [];
+            }
+        };
+
+        $exception = new RuntimeException('User 1234567 with token a@b.com failed');
+        $event = new JobFailed('redis', $job, $exception);
+
+        $this->subscriber($buffer)->handleFailed($event);
+
+        $this->assertCount(1, $buffer->pushed);
+        $this->assertSame('User [id] with token [email] failed', $buffer->pushed[0]->exceptionMessage);
     }
 
     #[Test]
