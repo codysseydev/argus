@@ -1,0 +1,31 @@
+services:
+  php:
+    image: serversideup/php:8.5-cli
+    volumes:
+      - .:/var/www/html
+    working_dir: /var/www/html
+    environment:
+      DB_PG_HOST: postgres
+      DB_PG_PORT: 5432
+      DB_PG_DATABASE: testing
+      DB_PG_USERNAME: argus
+      DB_PG_PASSWORD: argus
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+    depends_on:
+      - postgres
+      - redis
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: testing
+      POSTGRES_USER: argus
+      POSTGRES_PASSWORD: argus
+    ports:
+      - "5432:5432"
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
