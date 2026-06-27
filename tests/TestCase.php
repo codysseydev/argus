@@ -29,5 +29,19 @@ abstract class TestCase extends Orchestra
             'search_path' => 'public',
             'sslmode' => 'prefer',
         ]);
+
+        $app['config']->set('argus.stores.mysql.connection', 'mysql_test');
+        $app['config']->set('database.connections.mysql_test', [
+            'driver' => 'mysql',
+            'host' => env('DB_MYSQL_HOST', '127.0.0.1'),
+            'port' => (int) env('DB_MYSQL_PORT', 3306),
+            'database' => env('DB_MYSQL_DATABASE', 'testing'),
+            'username' => env('DB_MYSQL_USERNAME', 'argus'),
+            'password' => env('DB_MYSQL_PASSWORD', 'argus'),
+            'charset' => 'utf8mb4',
+            'collation' => 'utf8mb4_0900_ai_ci',
+            'prefix' => '',
+            'strict' => true,
+        ]);
     }
 }

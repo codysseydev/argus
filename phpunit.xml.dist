@@ -23,6 +23,11 @@
         <env name="DB_PG_DATABASE" value="testing"/>
         <env name="DB_PG_USERNAME" value="argus"/>
         <env name="DB_PG_PASSWORD" value="argus"/>
+        <env name="DB_MYSQL_HOST" value="mysql"/>
+        <env name="DB_MYSQL_PORT" value="3306"/>
+        <env name="DB_MYSQL_DATABASE" value="testing"/>
+        <env name="DB_MYSQL_USERNAME" value="argus"/>
+        <env name="DB_MYSQL_PASSWORD" value="argus"/>
         <env name="REDIS_HOST" value="redis"/>
         <env name="REDIS_PORT" value="6379"/>
     </php>

@@ -22,6 +22,11 @@ use Argus\Ingestion\ShipTransitionsCommand;
 use Argus\Query\FilterCodec;
 use Argus\Query\JobQueryService;
 use Argus\SavedSearches\SavedSearchService;
+use Argus\Storage\Mysql\ManageMysqlPartitionsCommand;
+use Argus\Storage\Mysql\MysqlAlertRuleStore;
+use Argus\Storage\Mysql\MysqlPartitionManager;
+use Argus\Storage\Mysql\MysqlSavedSearchStore;
+use Argus\Storage\Mysql\MysqlTransitionStore;
 use Argus\Storage\Postgres\ManagePartitionsCommand;
 use Argus\Storage\Postgres\PartitionManager;
 use Argus\Storage\Postgres\PostgresAlertRuleStore;
@@ -116,12 +121,21 @@ final class ArgusServiceProvider extends ServiceProvider
             ], 'argus-postgres-migrations');
         }
 
+        if (config('argus.store') === 'mysql') {
+            $migrations = __DIR__.'/../database/migrations/mysql';
+            $this->loadMigrationsFrom($migrations);
+            $this->publishes([
+                $migrations => $this->app->databasePath('migrations'),
+            ], 'argus-mysql-migrations');
+        }
+
         $this->app->make(QueueEventSubscriber::class)->subscribe($this->app->make(Dispatcher::class));
 
         if ($this->app->runningInConsole()) {
             $this->commands([
                 ShipTransitionsCommand::class,
                 ManagePartitionsCommand::class,
+                ManageMysqlPartitionsCommand::class,
                 EvaluateAlertsCommand::class,
             ]);
         }
@@ -139,7 +153,11 @@ final class ArgusServiceProvider extends ServiceProvider
         // Wire only when the scheduler is actually resolved, so this is inert in
         // request/worker contexts and the host app does not have to add the entry.
         $this->callAfterResolving(Schedule::class, function (Schedule $schedule) {
-            $schedule->command(ManagePartitionsCommand::class)
+            $command = config('argus.store') === 'mysql'
+                ? ManageMysqlPartitionsCommand::class
+                : ManagePartitionsCommand::class;
+
+            $schedule->command($command)
                 ->dailyAt((string) config('argus.schedule.partitions_at', '00:10'))
                 ->name('argus-partitions')
                 ->withoutOverlapping();
@@ -179,6 +197,10 @@ final class ArgusServiceProvider extends ServiceProvider
                 $app->make('db')->connection(config('argus.stores.postgres.connection', 'pgsql')),
                 $app->make(FilterCodec::class),
             ),
+            'mysql' => new MysqlSavedSearchStore(
+                $app->make('db')->connection(config('argus.stores.mysql.connection', 'mysql')),
+                $app->make(FilterCodec::class),
+            ),
             default => throw new InvalidArgumentException("Unknown argus store [{$store}]"),
         };
     }
@@ -190,6 +212,9 @@ final class ArgusServiceProvider extends ServiceProvider
         return match ($store) {
             'postgres' => new PostgresAlertRuleStore(
                 $app->make('db')->connection(config('argus.stores.postgres.connection', 'pgsql')),
+            ),
+            'mysql' => new MysqlAlertRuleStore(
+                $app->make('db')->connection(config('argus.stores.mysql.connection', 'mysql')),
             ),
             default => throw new InvalidArgumentException("Unknown argus store [{$store}]"),
         };
@@ -255,6 +280,7 @@ final class ArgusServiceProvider extends ServiceProvider
 
         return match ($store) {
             'postgres' => $this->makePostgresStore($app),
+            'mysql' => $this->makeMysqlStore($app),
             default => throw new InvalidArgumentException("Unknown argus store [{$store}]"),
         };
     }
@@ -264,5 +290,12 @@ final class ArgusServiceProvider extends ServiceProvider
         $connection = $app->make('db')->connection(config('argus.stores.postgres.connection', 'pgsql'));
 
         return new PostgresTransitionStore($connection, new PartitionManager($connection));
+    }
+
+    private function makeMysqlStore(Application $app): MysqlTransitionStore
+    {
+        $connection = $app->make('db')->connection(config('argus.stores.mysql.connection', 'mysql'));
+
+        return new MysqlTransitionStore($connection, new MysqlPartitionManager($connection));
     }
 }

@@ -10,10 +10,16 @@ services:
       DB_PG_DATABASE: testing
       DB_PG_USERNAME: argus
       DB_PG_PASSWORD: argus
+      DB_MYSQL_HOST: mysql
+      DB_MYSQL_PORT: 3306
+      DB_MYSQL_DATABASE: testing
+      DB_MYSQL_USERNAME: argus
+      DB_MYSQL_PASSWORD: argus
       REDIS_HOST: redis
       REDIS_PORT: 6379
     depends_on:
       - postgres
+      - mysql
       - redis
 
   postgres:
@@ -26,6 +32,17 @@ services:
     # docker network (host port 5432 is taken by another project).
     expose:
       - "5432"
+
+  mysql:
+    image: mysql:8
+    environment:
+      MYSQL_DATABASE: testing
+      MYSQL_USER: argus
+      MYSQL_PASSWORD: argus
+      MYSQL_ROOT_PASSWORD: root
+    # No host port binding: reached over the internal docker network.
+    expose:
+      - "3306"
 
   redis:
     image: redis:7-alpine

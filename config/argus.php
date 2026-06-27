@@ -4,6 +4,7 @@ declare(strict_types=1);
 use Argus\Alerting\DeliverAlertJob;
 use Argus\Alerting\EvaluateAlertsCommand;
 use Argus\Ingestion\ShipTransitionsCommand;
+use Argus\Storage\Mysql\ManageMysqlPartitionsCommand;
 use Argus\Storage\Postgres\ManagePartitionsCommand;
 
 return [
@@ -14,6 +15,10 @@ return [
     'stores' => [
         'postgres' => [
             'connection' => env('ARGUS_PG_CONNECTION', 'pgsql'),
+            'precreate_partitions_ahead' => 2,
+        ],
+        'mysql' => [
+            'connection' => env('ARGUS_MYSQL_CONNECTION', 'mysql'),
             'precreate_partitions_ahead' => 2,
         ],
     ],
@@ -90,6 +95,7 @@ return [
         'except' => [
             ShipTransitionsCommand::class,
             ManagePartitionsCommand::class,
+            ManageMysqlPartitionsCommand::class,
             EvaluateAlertsCommand::class,
             DeliverAlertJob::class,
         ],
