@@ -5,17 +5,17 @@
     "license": "MIT",
     "require": {
         "php": "^8.5",
-        "illuminate/console": "^13.0",
-        "illuminate/contracts": "^13.0",
-        "illuminate/database": "^13.0",
-        "illuminate/http": "^13.0",
-        "illuminate/queue": "^13.0",
-        "illuminate/redis": "^13.0",
-        "illuminate/support": "^13.0"
+        "illuminate/console": "^12.0|^13.0",
+        "illuminate/contracts": "^12.0|^13.0",
+        "illuminate/database": "^12.0|^13.0",
+        "illuminate/http": "^12.0|^13.0",
+        "illuminate/queue": "^12.0|^13.0",
+        "illuminate/redis": "^12.0|^13.0",
+        "illuminate/support": "^12.0|^13.0"
     },
     "require-dev": {
         "laravel/pint": "^1.0",
-        "orchestra/testbench": "^11.0",
+        "orchestra/testbench": "^10.0|^11.0",
         "phpunit/phpunit": "^12.0"
     },
     "autoload": {
