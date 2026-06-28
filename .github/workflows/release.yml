@@ -1,0 +1,96 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  test:
+    name: "Test before release (PHP 8.5 / Testbench ^11)"
+    runs-on: ubuntu-latest
+
+    services:
+      redis:
+        image: redis:7
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+        ports:
+          - 6379:6379
+
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: testing
+          POSTGRES_USER: argus
+          POSTGRES_PASSWORD: argus
+        options: >-
+          --health-cmd "pg_isready -U argus"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+        ports:
+          - 5432:5432
+
+      mysql:
+        image: mysql:8
+        env:
+          MYSQL_DATABASE: testing
+          MYSQL_USER: argus
+          MYSQL_PASSWORD: argus
+          MYSQL_ROOT_PASSWORD: root
+        options: >-
+          --health-cmd "mysqladmin ping --silent"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+        ports:
+          - 3306:3306
+
+    # Override the docker-compose hostnames hardcoded in phpunit.xml.dist.
+    # PHPUnit <env> entries do not overwrite real environment variables.
+    env:
+      DB_PG_HOST: 127.0.0.1
+      DB_MYSQL_HOST: 127.0.0.1
+      REDIS_HOST: 127.0.0.1
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.5'
+          extensions: redis, pdo_pgsql, pdo_mysql, pcntl
+          coverage: none
+
+      - name: Require testbench
+        run: composer require --dev "orchestra/testbench:^11" --no-interaction --no-update
+
+      - name: Install dependencies
+        run: composer update --prefer-dist --no-interaction
+
+      - name: Run tests
+        run: vendor/bin/phpunit
+
+  release:
+    name: "Create GitHub Release"
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+        # Packagist updates itself automatically via the GitHub webhook configured
+        # on the codysseydev/argus repository. No manual trigger is needed.

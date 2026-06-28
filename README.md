@@ -1,5 +1,10 @@
 # Argus
 
+[![Latest Version on Packagist](https://img.shields.io/packagist/v/codysseydev/argus.svg?style=flat-square)](https://packagist.org/packages/codysseydev/argus)
+[![Total Downloads](https://img.shields.io/packagist/dt/codysseydev/argus.svg?style=flat-square)](https://packagist.org/packages/codysseydev/argus)
+[![License](https://img.shields.io/packagist/l/codysseydev/argus.svg?style=flat-square)](LICENSE)
+[![Tests](https://github.com/codysseydev/argus/actions/workflows/tests.yml/badge.svg)](https://github.com/codysseydev/argus/actions/workflows/tests.yml)
+
 Queue observability for Laravel. Argus records the lifecycle of every queued job
 (queued, processing, processed, failed, released) into a searchable store, behind
 a swappable storage interface, without slowing job processing, and exposes a query
@@ -16,7 +21,7 @@ owns its own RBAC/SSO/HTTP layer and calls the query service directly.
 ## Install
 
 ```bash
-composer require acme/argus
+composer require codysseydev/argus
 php artisan vendor:publish --tag=argus-config
 php artisan vendor:publish --tag=argus-postgres-migrations
 php artisan migrate

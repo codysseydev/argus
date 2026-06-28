@@ -1,8 +1,28 @@
 {
-    "name": "acme/argus",
+    "name": "codysseydev/argus",
     "description": "Queue observability: records the lifecycle of queued jobs into a searchable store.",
     "type": "library",
     "license": "MIT",
+    "keywords": [
+        "laravel",
+        "queue",
+        "observability",
+        "monitoring",
+        "jobs",
+        "failed-jobs"
+    ],
+    "homepage": "https://github.com/codysseydev/argus",
+    "authors": [
+        {
+            "name": "Davor Minchorov",
+            "email": "davorminchorov@gmail.com",
+            "role": "Developer"
+        }
+    ],
+    "support": {
+        "issues": "https://github.com/codysseydev/argus/issues",
+        "source": "https://github.com/codysseydev/argus"
+    },
     "require": {
         "php": "^8.5",
         "illuminate/console": "^12.0|^13.0",
