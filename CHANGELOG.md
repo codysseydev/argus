@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [1.0.0] - 2026-06-28
+## [0.1.0] - 2026-06-28
 
 ### Added
 
@@ -44,5 +44,5 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Laravel 12 and Laravel 13 support.
 - PHP 8.5+ requirement.
 
-[Unreleased]: https://github.com/codysseydev/argus/compare/v1.0.0...HEAD
-[1.0.0]: https://github.com/codysseydev/argus/releases/tag/v1.0.0
+[Unreleased]: https://github.com/codysseydev/argus/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/codysseydev/argus/releases/tag/v0.1.0
