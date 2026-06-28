@@ -21,6 +21,7 @@ final readonly class AlertFiring
     public function __construct(
         public int $id,
         public string $alertRuleId,
+        public string $conditionType,
         public float $observedValue,
         public int $threshold,
         public int $windowSeconds,

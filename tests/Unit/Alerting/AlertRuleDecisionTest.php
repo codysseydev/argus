@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Argus\Tests\Unit\Alerting;
 
+use Argus\Alerting\AlertComparison;
+use Argus\Alerting\AlertConditionType;
 use Argus\Alerting\AlertRule;
 use Argus\Alerting\AlertState;
 use Carbon\CarbonImmutable;
@@ -129,6 +131,9 @@ final class AlertRuleDecisionTest extends TestCase
             savedSearchId: 'search-1',
             name: 'Too many failures',
             threshold: $threshold,
+            conditionType: AlertConditionType::COUNT,
+            comparison: AlertComparison::GREATER_THAN,
+            stuckSeconds: null,
             windowSeconds: 300,
             cooldownSeconds: $cooldownSeconds,
             sinks: $sinks,

@@ -40,6 +40,9 @@ final readonly class AlertService
         int $cooldownSeconds,
         array $sinks,
         bool $enabled = true,
+        AlertConditionType $conditionType = AlertConditionType::COUNT,
+        AlertComparison $comparison = AlertComparison::GREATER_THAN,
+        ?int $stuckSeconds = null,
     ): AlertRule {
         return $this->rules->create(
             $savedSearchId,
@@ -49,6 +52,9 @@ final readonly class AlertService
             $cooldownSeconds,
             $sinks,
             $enabled,
+            $conditionType,
+            $comparison,
+            $stuckSeconds,
         );
     }
 
@@ -80,6 +86,9 @@ final readonly class AlertService
         int $cooldownSeconds,
         array $sinks,
         bool $enabled,
+        AlertConditionType $conditionType = AlertConditionType::COUNT,
+        AlertComparison $comparison = AlertComparison::GREATER_THAN,
+        ?int $stuckSeconds = null,
     ): AlertRule {
         return $this->rules->update(
             $id,
@@ -89,6 +98,9 @@ final readonly class AlertService
             $cooldownSeconds,
             $sinks,
             $enabled,
+            $conditionType,
+            $comparison,
+            $stuckSeconds,
         );
     }
 

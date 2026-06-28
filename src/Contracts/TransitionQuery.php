@@ -8,6 +8,7 @@ use Argus\Query\FailureGroup;
 use Argus\Query\JobFilter;
 use Argus\Query\JobSummary;
 use Argus\Query\TransitionRecord;
+use Carbon\CarbonImmutable;
 
 /**
  * Read side of the storage backend. Implemented by the same concrete store as
@@ -50,4 +51,24 @@ interface TransitionQuery
      * @return list<FailureGroup>
      */
     public function groupFailures(JobFilter $filter): array;
+
+    /**
+     * Percentage (0-100) of jobs in the filter's scope and window that failed.
+     * The filter's own status is ignored: failed and total are both measured over
+     * the same scope. Returns 0.0 when nothing matches.
+     */
+    public function failureRate(JobFilter $filter): float;
+
+    /**
+     * Count of jobs in the filter's scope that are still processing (not finished)
+     * and were dispatched at or before $stuckBefore — i.e. stuck. The filter's
+     * status and time window are ignored; staleness is judged by $stuckBefore.
+     */
+    public function countStuck(JobFilter $filter, CarbonImmutable $stuckBefore): int;
+
+    /**
+     * The $percentile (0-1) execution duration in ms over jobs in the filter's
+     * scope and window that have a recorded duration. Null when none do.
+     */
+    public function latencyPercentile(JobFilter $filter, float $percentile): ?float;
 }

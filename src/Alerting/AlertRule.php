@@ -7,9 +7,9 @@ namespace Argus\Alerting;
 use Carbon\CarbonImmutable;
 
 /**
- * A threshold alert attached to a saved search. Periodically the evaluator runs
- * the saved search's filter, counts the matches in the rule's window, and asks
- * the rule to {@see decide()}.
+ * A threshold alert attached to a saved search. Periodically the evaluator
+ * measures the rule's {@see AlertConditionType} over the saved search's filter in
+ * the rule's window, then asks the rule to {@see decide()}.
  *
  * The point of the embedded state machine is to make alerts useful instead of
  * noisy:
@@ -18,11 +18,10 @@ use Carbon\CarbonImmutable;
  *    the event worth paging on; staying above it is not a new event.
  *  - While the rule stays continuously BREACHING we never re-alert, no matter
  *    how many evaluations run. One incident, one page.
- *  - After the count recovers below the threshold the rule returns to OK. A
- *    later re-breach is a genuinely new incident and fires again.
- *  - A cooldown damps flapping: if the count oscillates around the threshold,
- *    a fresh OK -> BREACHING within cooldownSeconds of the last notification is
- *    suppressed. Once the cooldown has elapsed, the next OK -> BREACHING fires.
+ *  - After the value recovers the rule returns to OK. A later re-breach is a
+ *    genuinely new incident and fires again.
+ *  - A cooldown damps flapping: a fresh OK -> BREACHING within cooldownSeconds of
+ *    the last notification is suppressed.
  *
  * decide() is pure: it computes the next state and whether to fire, and returns
  * an {@see AlertDecision} carrying a cloned rule with the evaluation outcome
@@ -38,6 +37,9 @@ final readonly class AlertRule
         public string $savedSearchId,
         public string $name,
         public int $threshold,
+        public AlertConditionType $conditionType,
+        public AlertComparison $comparison,
+        public ?int $stuckSeconds,
         public int $windowSeconds,
         public int $cooldownSeconds,
         public array $sinks,
@@ -51,10 +53,10 @@ final readonly class AlertRule
     ) {}
 
     /**
-     * Evaluate this rule against an observed count at $now.
+     * Evaluate this rule against an observed value at $now.
      *
      * State machine:
-     *   - breaching = count > threshold
+     *   - breaching = comparison of observed against threshold
      *   - if breaching and we were OK: this is the OK -> BREACHING edge. Fire
      *     unless we are still inside the cooldown window of the last
      *     notification. Move to BREACHING.
@@ -65,9 +67,9 @@ final readonly class AlertRule
      * The returned decision carries this rule cloned with the new state,
      * lastNotifiedAt, lastResultCount and lastEvaluatedAt already applied.
      */
-    public function decide(int $count, CarbonImmutable $now): AlertDecision
+    public function decide(float $observed, CarbonImmutable $now): AlertDecision
     {
-        $breaching = $count > $this->threshold;
+        $breaching = $this->comparison->breaches($observed, (float) $this->threshold);
 
         if ($breaching) {
             if ($this->state === AlertState::OK) {
@@ -89,7 +91,7 @@ final readonly class AlertRule
 
         return new AlertDecision(
             $fire,
-            $this->withEvaluation($nextState, $nextNotifiedAt, $count, $now),
+            $this->withEvaluation($nextState, $nextNotifiedAt, (int) round($observed), $now),
         );
     }
 
@@ -108,6 +110,9 @@ final readonly class AlertRule
             $this->savedSearchId,
             $this->name,
             $this->threshold,
+            $this->conditionType,
+            $this->comparison,
+            $this->stuckSeconds,
             $this->windowSeconds,
             $this->cooldownSeconds,
             $this->sinks,

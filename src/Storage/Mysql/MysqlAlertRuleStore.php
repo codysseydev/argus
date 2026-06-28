@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Argus\Storage\Mysql;
 
+use Argus\Alerting\AlertComparison;
+use Argus\Alerting\AlertConditionType;
 use Argus\Alerting\AlertRule;
 use Argus\Alerting\AlertState;
 use Argus\Contracts\AlertRuleStore;
@@ -19,7 +21,7 @@ final class MysqlAlertRuleStore implements AlertRuleStore
 {
     public function __construct(private ConnectionInterface $db) {}
 
-    public function create(string $savedSearchId, string $name, int $threshold, int $windowSeconds, int $cooldownSeconds, array $sinks, bool $enabled): AlertRule
+    public function create(string $savedSearchId, string $name, int $threshold, int $windowSeconds, int $cooldownSeconds, array $sinks, bool $enabled, AlertConditionType $conditionType = AlertConditionType::COUNT, AlertComparison $comparison = AlertComparison::GREATER_THAN, ?int $stuckSeconds = null): AlertRule
     {
         $now = CarbonImmutable::now();
         $id = Str::uuid()->toString();
@@ -29,6 +31,9 @@ final class MysqlAlertRuleStore implements AlertRuleStore
             'saved_search_id' => $savedSearchId,
             'name' => $name,
             'threshold' => $threshold,
+            'condition_type' => $conditionType->value,
+            'comparison' => $comparison->value,
+            'stuck_seconds' => $stuckSeconds,
             'window_seconds' => $windowSeconds,
             'cooldown_seconds' => $cooldownSeconds,
             'sinks' => json_encode(array_values($sinks)),
@@ -46,6 +51,9 @@ final class MysqlAlertRuleStore implements AlertRuleStore
             savedSearchId: $savedSearchId,
             name: $name,
             threshold: $threshold,
+            conditionType: $conditionType,
+            comparison: $comparison,
+            stuckSeconds: $stuckSeconds,
             windowSeconds: $windowSeconds,
             cooldownSeconds: $cooldownSeconds,
             sinks: array_values($sinks),
@@ -95,11 +103,14 @@ final class MysqlAlertRuleStore implements AlertRuleStore
         return array_map($this->toDto(...), $rows->all());
     }
 
-    public function update(string $id, string $name, int $threshold, int $windowSeconds, int $cooldownSeconds, array $sinks, bool $enabled): AlertRule
+    public function update(string $id, string $name, int $threshold, int $windowSeconds, int $cooldownSeconds, array $sinks, bool $enabled, AlertConditionType $conditionType = AlertConditionType::COUNT, AlertComparison $comparison = AlertComparison::GREATER_THAN, ?int $stuckSeconds = null): AlertRule
     {
         $this->db->table('alert_rules')->where('id', $id)->update([
             'name' => $name,
             'threshold' => $threshold,
+            'condition_type' => $conditionType->value,
+            'comparison' => $comparison->value,
+            'stuck_seconds' => $stuckSeconds,
             'window_seconds' => $windowSeconds,
             'cooldown_seconds' => $cooldownSeconds,
             'sinks' => json_encode(array_values($sinks)),
@@ -144,6 +155,9 @@ final class MysqlAlertRuleStore implements AlertRuleStore
             savedSearchId: (string) $row->saved_search_id,
             name: (string) $row->name,
             threshold: (int) $row->threshold,
+            conditionType: AlertConditionType::from((string) $row->condition_type),
+            comparison: AlertComparison::from((string) $row->comparison),
+            stuckSeconds: $row->stuck_seconds !== null ? (int) $row->stuck_seconds : null,
             windowSeconds: (int) $row->window_seconds,
             cooldownSeconds: (int) $row->cooldown_seconds,
             sinks: array_values($sinks),

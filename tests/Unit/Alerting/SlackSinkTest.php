@@ -26,6 +26,8 @@ final class SlackSinkTest extends TestCase
             count: 42,
             windowSeconds: 300,
             observedAt: CarbonImmutable::parse('2026-05-31T12:00:00+00:00'),
+            observedValue: 42.0,
+            conditionType: 'count',
         );
     }
 

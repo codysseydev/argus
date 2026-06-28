@@ -12,6 +12,7 @@ use Argus\Query\JobQueryService;
 use Argus\Query\JobSummary;
 use Argus\Query\TransitionRecord;
 use Argus\Support\TransitionType;
+use Carbon\CarbonImmutable;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
@@ -63,6 +64,21 @@ final class FakeTransitionQuery implements TransitionQuery
         $this->countedWith = $filter;
 
         return $this->count;
+    }
+
+    public function failureRate(JobFilter $filter): float
+    {
+        return 0.0;
+    }
+
+    public function countStuck(JobFilter $filter, CarbonImmutable $stuckBefore): int
+    {
+        return 0;
+    }
+
+    public function latencyPercentile(JobFilter $filter, float $percentile): ?float
+    {
+        return null;
     }
 }
 

@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Argus\Contracts;
 
+use Argus\Alerting\AlertComparison;
+use Argus\Alerting\AlertConditionType;
 use Argus\Alerting\AlertRule;
 use Argus\Alerting\AlertState;
 
@@ -33,7 +35,7 @@ interface AlertRuleStore
      *
      * @param  list<string>  $sinks
      */
-    public function create(string $savedSearchId, string $name, int $threshold, int $windowSeconds, int $cooldownSeconds, array $sinks, bool $enabled): AlertRule;
+    public function create(string $savedSearchId, string $name, int $threshold, int $windowSeconds, int $cooldownSeconds, array $sinks, bool $enabled, AlertConditionType $conditionType = AlertConditionType::COUNT, AlertComparison $comparison = AlertComparison::GREATER_THAN, ?int $stuckSeconds = null): AlertRule;
 
     /** @return list<AlertRule> */
     public function all(): array;
@@ -57,7 +59,7 @@ interface AlertRuleStore
      *
      * @param  list<string>  $sinks
      */
-    public function update(string $id, string $name, int $threshold, int $windowSeconds, int $cooldownSeconds, array $sinks, bool $enabled): AlertRule;
+    public function update(string $id, string $name, int $threshold, int $windowSeconds, int $cooldownSeconds, array $sinks, bool $enabled, AlertConditionType $conditionType = AlertConditionType::COUNT, AlertComparison $comparison = AlertComparison::GREATER_THAN, ?int $stuckSeconds = null): AlertRule;
 
     public function delete(string $id): void;
 

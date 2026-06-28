@@ -180,6 +180,92 @@ final class MysqlTransitionStore implements TransitionQuery, TransitionStore
         }
     }
 
+    public function failureRate(JobFilter $filter): float
+    {
+        $base = $this->db->table('job_state');
+        $this->applyScopeFilters($base, $filter);
+        $this->applyWindow($base, $filter);
+
+        $total = (int) (clone $base)->count();
+
+        if ($total === 0) {
+            return 0.0;
+        }
+
+        $failed = (int) (clone $base)->where('status', TransitionType::FAILED->value)->count();
+
+        return round($failed / $total * 100, 2);
+    }
+
+    public function countStuck(JobFilter $filter, CarbonImmutable $stuckBefore): int
+    {
+        $query = $this->db->table('job_state');
+        $this->applyScopeFilters($query, $filter);
+
+        return (int) $query
+            ->where('status', TransitionType::PROCESSING->value)
+            ->whereNull('finished_at')
+            ->where('dispatched_at', '<=', $this->ts($stuckBefore))
+            ->count();
+    }
+
+    public function latencyPercentile(JobFilter $filter, float $percentile): ?float
+    {
+        $base = $this->db->table('job_state');
+        $this->applyScopeFilters($base, $filter);
+        $this->applyWindow($base, $filter);
+        $base->whereNotNull('duration_ms');
+
+        $ranked = (clone $base)->selectRaw(
+            'duration_ms, ROW_NUMBER() OVER (ORDER BY duration_ms) AS rn, COUNT(*) OVER () AS cnt',
+        );
+
+        $row = $this->db->query()
+            ->fromSub($ranked, 'x')
+            ->selectRaw('MAX(CASE WHEN rn <= CEIL(? * cnt) THEN duration_ms END) AS p', [$percentile])
+            ->first();
+
+        return $row !== null && $row->p !== null ? (float) $row->p : null;
+    }
+
+    /**
+     * Scope predicates only (class/queue/tenant/correlation) — no status, no
+     * window, no attempts. The measurement methods layer their own status/window
+     * on top so they can deliberately ignore the filter's own status (failure
+     * rate) or window (stuck count).
+     */
+    private function applyScopeFilters(Builder $query, JobFilter $filter): void
+    {
+        if ($filter->jobClass !== null) {
+            $query->where('job_class', $filter->jobClass);
+        }
+        if ($filter->queue !== null) {
+            $query->where('queue', $filter->queue);
+        }
+        if ($filter->tenantId !== null) {
+            $query->where('tenant_id', $filter->tenantId);
+        }
+        if ($filter->hasCorrelation()) {
+            $query->whereExists(function (Builder $sub) use ($filter) {
+                $sub->selectRaw('1')
+                    ->from('job_correlation')
+                    ->whereColumn('job_correlation.job_uuid', 'job_state.job_uuid')
+                    ->where('key', $filter->correlationKey)
+                    ->where('value', $filter->correlationValue);
+            });
+        }
+    }
+
+    private function applyWindow(Builder $query, JobFilter $filter): void
+    {
+        if ($filter->since !== null) {
+            $query->where('dispatched_at', '>=', $this->ts($filter->since));
+        }
+        if ($filter->until !== null) {
+            $query->where('dispatched_at', '<=', $this->ts($filter->until));
+        }
+    }
+
     public function history(string $jobUuid): array
     {
         $rows = $this->db->table('job_transitions')

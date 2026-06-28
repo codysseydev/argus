@@ -23,9 +23,11 @@ final class MysqlAlertFiringStore implements AlertFiringStore
         int $threshold,
         int $windowSeconds,
         CarbonImmutable $firedAt,
+        string $conditionType = 'count',
     ): AlertFiring {
         $id = $this->db->table('alert_firings')->insertGetId([
             'alert_rule_id' => $alertRuleId,
+            'condition_type' => $conditionType,
             'observed_value' => $observedValue,
             'threshold' => $threshold,
             'window_seconds' => $windowSeconds,
@@ -35,6 +37,7 @@ final class MysqlAlertFiringStore implements AlertFiringStore
         return new AlertFiring(
             id: $id,
             alertRuleId: $alertRuleId,
+            conditionType: $conditionType,
             observedValue: $observedValue,
             threshold: $threshold,
             windowSeconds: $windowSeconds,
@@ -70,6 +73,7 @@ final class MysqlAlertFiringStore implements AlertFiringStore
         return new AlertFiring(
             id: (int) $row->id,
             alertRuleId: (string) $row->alert_rule_id,
+            conditionType: (string) $row->condition_type,
             observedValue: (float) $row->observed_value,
             threshold: (int) $row->threshold,
             windowSeconds: (int) $row->window_seconds,

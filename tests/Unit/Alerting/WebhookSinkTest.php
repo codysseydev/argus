@@ -26,6 +26,8 @@ final class WebhookSinkTest extends TestCase
             count: 7,
             windowSeconds: 600,
             observedAt: CarbonImmutable::parse('2026-05-31T08:30:00+00:00'),
+            observedValue: 7.0,
+            conditionType: 'stuck_count',
         );
     }
 

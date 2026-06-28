@@ -27,6 +27,7 @@ interface AlertFiringStore
         int $threshold,
         int $windowSeconds,
         CarbonImmutable $firedAt,
+        string $conditionType = 'count',
     ): AlertFiring;
 
     /**

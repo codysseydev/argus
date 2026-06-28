@@ -7,6 +7,7 @@ namespace Argus\Alerting;
 use Argus\Contracts\AlertFiringStore;
 use Argus\Contracts\AlertRuleStore;
 use Argus\Contracts\SavedSearchStore;
+use Argus\Query\JobFilter;
 use Argus\Query\JobQueryService;
 use Carbon\CarbonImmutable;
 use Illuminate\Contracts\Bus\Dispatcher;
@@ -86,9 +87,9 @@ final readonly class AlertEvaluator
         }
 
         $filter = $saved->filter->withWindow($now->subSeconds($rule->windowSeconds), $now);
-        $count = $this->query->count($filter);
+        $observed = $this->measure($rule, $filter, $now);
 
-        $decision = $rule->decide($count, $now);
+        $decision = $rule->decide($observed, $now);
         $this->rules->recordEvaluation($decision->rule);
 
         if (! $decision->shouldFire) {
@@ -97,7 +98,7 @@ final readonly class AlertEvaluator
 
         // Append the breach to the firing log before fanning out delivery, so the
         // incident is recorded even if every sink is down.
-        $this->firings->record($rule->id, (float) $count, $rule->threshold, $rule->windowSeconds, $now);
+        $this->firings->record($rule->id, $observed, $rule->threshold, $rule->windowSeconds, $now, $rule->conditionType->value);
 
         // Fan the fired alert out to every configured sink as an independent,
         // independently-retried delivery job. Dispatch only; never deliver here.
@@ -109,12 +110,32 @@ final readonly class AlertEvaluator
                     savedSearchId: $saved->id,
                     savedSearchName: $saved->name,
                     threshold: $rule->threshold,
-                    count: $count,
+                    count: (int) round($observed),
                     windowSeconds: $rule->windowSeconds,
                     observedAt: $now,
+                    observedValue: $observed,
+                    conditionType: $rule->conditionType->value,
                 ),
                 $sinkName,
             ));
         }
+    }
+
+    /**
+     * Take the rule's condition-specific measurement over the windowed filter.
+     * STUCK_COUNT ignores the window (staleness is absolute) and uses stuckSeconds,
+     * falling back to the rule's window when unset.
+     */
+    private function measure(AlertRule $rule, JobFilter $filter, CarbonImmutable $now): float
+    {
+        return match ($rule->conditionType) {
+            AlertConditionType::COUNT => (float) $this->query->count($filter),
+            AlertConditionType::FAILURE_RATE => $this->query->failureRate($filter),
+            AlertConditionType::STUCK_COUNT => (float) $this->query->countStuck(
+                $filter,
+                $now->subSeconds($rule->stuckSeconds ?? $rule->windowSeconds),
+            ),
+            AlertConditionType::LATENCY_P95 => $this->query->latencyPercentile($filter, 0.95) ?? 0.0,
+        };
     }
 }

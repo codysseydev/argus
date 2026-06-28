@@ -29,5 +29,7 @@ final readonly class AlertNotification
         public int $count,
         public int $windowSeconds,
         public CarbonImmutable $observedAt,
+        public float $observedValue,
+        public string $conditionType,
     ) {}
 }
