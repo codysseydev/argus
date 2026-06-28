@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Argus\Alerting;
 
+use Argus\Contracts\AlertFiringStore;
 use Argus\Contracts\AlertRuleStore;
 use Argus\Contracts\SavedSearchStore;
 use Argus\Query\JobQueryService;
@@ -48,6 +49,7 @@ final readonly class AlertEvaluator
         private Dispatcher $bus,
         private LoggerInterface $logger,
         private ClockInterface $clock,
+        private AlertFiringStore $firings,
     ) {}
 
     public function run(): void
@@ -92,6 +94,10 @@ final readonly class AlertEvaluator
         if (! $decision->shouldFire) {
             return;
         }
+
+        // Append the breach to the firing log before fanning out delivery, so the
+        // incident is recorded even if every sink is down.
+        $this->firings->record($rule->id, (float) $count, $rule->threshold, $rule->windowSeconds, $now);
 
         // Fan the fired alert out to every configured sink as an independent,
         // independently-retried delivery job. Dispatch only; never deliver here.

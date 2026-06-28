@@ -15,6 +15,7 @@ use Argus\Query\JobFilter;
 use Argus\Query\JobQueryService;
 use Argus\SavedSearches\SavedSearch;
 use Argus\Storage\Postgres\PartitionManager;
+use Argus\Storage\Postgres\PostgresAlertFiringStore;
 use Argus\Storage\Postgres\PostgresAlertRuleStore;
 use Argus\Storage\Postgres\PostgresSavedSearchStore;
 use Argus\Storage\Postgres\PostgresTransitionStore;
@@ -78,6 +79,11 @@ final class AlertEvaluatorTest extends IntegrationTestCase
         return new PostgresAlertRuleStore($this->db());
     }
 
+    private function firingStore(): PostgresAlertFiringStore
+    {
+        return new PostgresAlertFiringStore($this->db());
+    }
+
     /**
      * Build an evaluator wired to the real Postgres stores and the test's fixed
      * clock. The Dispatcher is resolved from the container so Bus::fake() (set in
@@ -92,6 +98,7 @@ final class AlertEvaluatorTest extends IntegrationTestCase
             $this->app->make(Dispatcher::class),
             new NullLogger,
             $this->clock(),
+            $this->firingStore(),
         );
     }
 
@@ -176,6 +183,25 @@ final class AlertEvaluatorTest extends IntegrationTestCase
         $this->assertSame(AlertState::BREACHING, $persisted->state);
         $this->assertSame(4, $persisted->lastResultCount);
         $this->assertNotNull($persisted->lastNotifiedAt);
+
+        $firings = $this->firingStore()->forRule($rule->id);
+        $this->assertCount(1, $firings);
+        $this->assertSame(4.0, $firings[0]->observedValue);
+        $this->assertSame(2, $firings[0]->threshold);
+        $this->assertSame(3600, $firings[0]->windowSeconds);
+    }
+
+    #[Test]
+    public function it_does_not_record_a_firing_below_the_threshold(): void
+    {
+        Bus::fake();
+
+        $saved = $this->savedSearch();
+        $rule = $this->ruleStore()->create($saved->id, 'Too many failures', 10, 3600, 300, ['slack'], true);
+
+        $this->evaluator()->run();
+
+        $this->assertCount(0, $this->firingStore()->forRule($rule->id));
     }
 
     #[Test]

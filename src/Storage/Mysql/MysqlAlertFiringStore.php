@@ -1,0 +1,79 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Argus\Storage\Mysql;
+
+use Argus\Alerting\AlertFiring;
+use Argus\Contracts\AlertFiringStore;
+use Carbon\CarbonImmutable;
+use Illuminate\Database\ConnectionInterface;
+
+/**
+ * MySQL-backed {@see AlertFiringStore}. Mirrors PostgresAlertFiringStore; the only
+ * difference is timestamps use 'Y-m-d H:i:s' (DATETIME, no tz offset).
+ */
+final class MysqlAlertFiringStore implements AlertFiringStore
+{
+    public function __construct(private ConnectionInterface $db) {}
+
+    public function record(
+        string $alertRuleId,
+        float $observedValue,
+        int $threshold,
+        int $windowSeconds,
+        CarbonImmutable $firedAt,
+    ): AlertFiring {
+        $id = $this->db->table('alert_firings')->insertGetId([
+            'alert_rule_id' => $alertRuleId,
+            'observed_value' => $observedValue,
+            'threshold' => $threshold,
+            'window_seconds' => $windowSeconds,
+            'fired_at' => $firedAt->format('Y-m-d H:i:s'),
+        ]);
+
+        return new AlertFiring(
+            id: $id,
+            alertRuleId: $alertRuleId,
+            observedValue: $observedValue,
+            threshold: $threshold,
+            windowSeconds: $windowSeconds,
+            firedAt: $firedAt,
+        );
+    }
+
+    public function forRule(string $alertRuleId, int $limit = 100): array
+    {
+        $rows = $this->db->table('alert_firings')
+            ->where('alert_rule_id', $alertRuleId)
+            ->orderByDesc('fired_at')
+            ->orderByDesc('id')
+            ->limit($limit)
+            ->get();
+
+        return array_map($this->toDto(...), $rows->all());
+    }
+
+    public function recent(int $limit = 100): array
+    {
+        $rows = $this->db->table('alert_firings')
+            ->orderByDesc('fired_at')
+            ->orderByDesc('id')
+            ->limit($limit)
+            ->get();
+
+        return array_map($this->toDto(...), $rows->all());
+    }
+
+    private function toDto(object $row): AlertFiring
+    {
+        return new AlertFiring(
+            id: (int) $row->id,
+            alertRuleId: (string) $row->alert_rule_id,
+            observedValue: (float) $row->observed_value,
+            threshold: (int) $row->threshold,
+            windowSeconds: (int) $row->window_seconds,
+            firedAt: CarbonImmutable::parse((string) $row->fired_at),
+        );
+    }
+}

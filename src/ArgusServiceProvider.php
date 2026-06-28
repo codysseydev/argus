@@ -10,6 +10,7 @@ use Argus\Alerting\AlertSinkRegistry;
 use Argus\Alerting\EvaluateAlertsCommand;
 use Argus\Alerting\Sinks\SlackSink;
 use Argus\Alerting\Sinks\WebhookSink;
+use Argus\Contracts\AlertFiringStore;
 use Argus\Contracts\AlertRuleStore;
 use Argus\Contracts\AlertSink;
 use Argus\Contracts\SavedSearchStore;
@@ -23,12 +24,14 @@ use Argus\Query\FilterCodec;
 use Argus\Query\JobQueryService;
 use Argus\SavedSearches\SavedSearchService;
 use Argus\Storage\Mysql\ManageMysqlPartitionsCommand;
+use Argus\Storage\Mysql\MysqlAlertFiringStore;
 use Argus\Storage\Mysql\MysqlAlertRuleStore;
 use Argus\Storage\Mysql\MysqlPartitionManager;
 use Argus\Storage\Mysql\MysqlSavedSearchStore;
 use Argus\Storage\Mysql\MysqlTransitionStore;
 use Argus\Storage\Postgres\ManagePartitionsCommand;
 use Argus\Storage\Postgres\PartitionManager;
+use Argus\Storage\Postgres\PostgresAlertFiringStore;
 use Argus\Storage\Postgres\PostgresAlertRuleStore;
 use Argus\Storage\Postgres\PostgresSavedSearchStore;
 use Argus\Storage\Postgres\PostgresTransitionStore;
@@ -180,6 +183,7 @@ final class ArgusServiceProvider extends ServiceProvider
 
         $this->app->singleton(SavedSearchStore::class, fn (Application $app) => $this->makeSavedSearchStore($app));
         $this->app->singleton(AlertRuleStore::class, fn (Application $app) => $this->makeAlertRuleStore($app));
+        $this->app->singleton(AlertFiringStore::class, fn (Application $app) => $this->makeAlertFiringStore($app));
 
         $this->app->singleton(SavedSearchService::class);
         $this->app->singleton(AlertService::class);
@@ -214,6 +218,21 @@ final class ArgusServiceProvider extends ServiceProvider
                 $app->make('db')->connection(config('argus.stores.postgres.connection', 'pgsql')),
             ),
             'mysql' => new MysqlAlertRuleStore(
+                $app->make('db')->connection(config('argus.stores.mysql.connection', 'mysql')),
+            ),
+            default => throw new InvalidArgumentException("Unknown argus store [{$store}]"),
+        };
+    }
+
+    private function makeAlertFiringStore(Application $app): AlertFiringStore
+    {
+        $store = config('argus.store', 'postgres');
+
+        return match ($store) {
+            'postgres' => new PostgresAlertFiringStore(
+                $app->make('db')->connection(config('argus.stores.postgres.connection', 'pgsql')),
+            ),
+            'mysql' => new MysqlAlertFiringStore(
                 $app->make('db')->connection(config('argus.stores.mysql.connection', 'mysql')),
             ),
             default => throw new InvalidArgumentException("Unknown argus store [{$store}]"),

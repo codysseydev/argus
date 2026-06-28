@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Argus\Alerting;
 
+use Argus\Contracts\AlertFiringStore;
 use Argus\Contracts\AlertRuleStore;
 use Argus\SavedSearches\SavedSearchService;
 
@@ -21,7 +22,10 @@ use Argus\SavedSearches\SavedSearchService;
  */
 final readonly class AlertService
 {
-    public function __construct(private AlertRuleStore $rules) {}
+    public function __construct(
+        private AlertRuleStore $rules,
+        private AlertFiringStore $firings,
+    ) {}
 
     /**
      * Create and persist a new alert rule against an existing saved search.
@@ -91,5 +95,25 @@ final readonly class AlertService
     public function delete(string $id): void
     {
         $this->rules->delete($id);
+    }
+
+    /**
+     * The firing history for one rule, most recent first.
+     *
+     * @return list<AlertFiring>
+     */
+    public function listFirings(string $ruleId, int $limit = 100): array
+    {
+        return $this->firings->forRule($ruleId, $limit);
+    }
+
+    /**
+     * The most recent firings across every rule, most recent first.
+     *
+     * @return list<AlertFiring>
+     */
+    public function recentFirings(int $limit = 100): array
+    {
+        return $this->firings->recent($limit);
     }
 }
